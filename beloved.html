@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nature's Time-Lapse 🌸</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            /* Deep Cinematic Background */
+            background: radial-gradient(circle at 30% 50%, #1e1e2e 0%, #000000 100%);
+            overflow: hidden;
+            font-family: 'Cinzel', serif;
+            color: #fff;
+            height: 100vh;
+            width: 100vw;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none; /* Prevents zooming on mobile taps */
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #text-overlay {
+            position: absolute;
+            /* Text below the moon on the Left Side */
+            left: 5%; 
+            top: 35%; 
+            z-index: 2;
+            pointer-events: none;
+            max-width: 45%; 
+            text-align: left;
+        }
+
+        #click-label {
+            position: absolute;
+            top: 58%; 
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'Dancing Script', cursive; 
+            font-size: 1.5rem;
+            letter-spacing: 2px;
+            color: #feca57;
+            text-shadow: 0 0 10px rgba(254, 202, 87, 0.6);
+            pointer-events: none;
+            z-index: 3;
+            animation: float 2s infinite ease-in-out;
+            transition: opacity 0.8s ease;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translate(-50%, -50%); }
+            50% { transform: translate(-50%, -60%); }
+        }
+
+        .line {
+            display: block;
+            margin-bottom: 15px;
+            font-size: 0.8rem; 
+            line-height: 1.6;
+            opacity: 0;
+            transform: translateY(15px);
+            transition: opacity 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94), transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            background: linear-gradient(120deg, #ffc3a0 0%, #ffafbd 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            filter: drop-shadow(0 0 2px rgba(255, 195, 160, 0.3));
+            font-weight: 600;
+        }
+
+        .line::after {
+            content: '';
+            display: inline-block;
+            width: 2px;
+            height: 0.8rem;
+            background-color: #ffafbd; 
+            margin-left: 6px;
+            vertical-align: text-bottom;
+            opacity: 0;
+            box-shadow: 0 0 5px #ffafbd;
+        }
+
+        .line.typing::after {
+            opacity: 1;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        .line.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        @media (max-width: 768px) {
+            #text-overlay {
+                left: 5%;
+                top: 25%; /* Adjusted for mobile */
+                max-width: 90%;
+            }
+            .line { font-size: 1.1rem; margin-bottom: 15px; }
+            #click-label { font-size: 1.2rem; top: 60%; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="click-label">Click here Queen 👑</div>
+    <div id="text-overlay"></div>
+    <div id="canvas-container">
+        <canvas id="treeCanvas"></canvas>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const config = {
+            textLines: [
+                "Congratulations !! ✨",
+                "You are sweet. 🍬",
+                "You are simply awesome. ✨",
+                "You have deep thoughts... 🌌",
+                "May your journey be as beautiful",
+                "as the dreams you carry within. 🦋",
+                "So proud of you! ❤️"
+            ],
+            typingSpeed: 60,
+            lineDelay: 1500,
+            branchColor: '#1B4D3E', 
+            leafColors: ['#FF80AB', '#FF4081', '#F50057', '#FCE4EC', '#F48FB1'], 
+            groundLevel: 0.88, 
+            treeHeightScale: 0.20, 
+            trunkThickness: 20,    
+            growthSpeed: 0.6, 
+        };
+
+        const canvas = document.getElementById('treeCanvas');
+        const ctx = canvas.getContext('2d');
+        const textOverlay = document.getElementById('text-overlay');
+        const clickLabel = document.getElementById('click-label');
+        
+        let width, height;
+        let branches = [];
+        let leaves = [];
+        let particles = []; 
+        let fireflies = [];
+        let stars = [];
+        let meteors = [];
+        
+        let state = 'waiting'; 
+        
+        let seed = {
+            x: 0,
+            y: 0,
+            vx: 0, 
+            vy: 0,
+            radius: 15, 
+            color: '#F06292', 
+            glow: 0
+        };
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            
+            // Only re-init stars on resize to keep background interesting
+            initStars();
+
+            // Only reset seed position if game hasn't started
+            if (state === 'waiting') {
+                seed.x = width / 2;
+                seed.y = height / 2;
+            }
+        }
+        
+        // --- HIGH PERFORMANCE CLASSES ---
+
+        class Star {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height * 0.7; 
+                this.size = Math.random() * 1.5;
+                this.baseAlpha = Math.random() * 0.5 + 0.1;
+                this.alpha = this.baseAlpha;
+                this.offset = Math.random() * Math.PI * 2;
+            }
+            update() {
+                this.alpha = this.baseAlpha + Math.sin(Date.now() * 0.001 + this.offset) * 0.2;
+            }
+            draw() {
+                ctx.globalAlpha = Math.max(0, Math.min(1, this.alpha));
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        class Meteor {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * width + 200;
+                this.y = -100;
+                this.length = Math.random() * 80 + 40;
+                this.speed = Math.random() * 4 + 8;
+                this.active = false;
+            }
+            spawn() {
+                this.x = Math.random() * width * 1.5; 
+                this.y = -50;
+                this.active = true;
+            }
+            update() {
+                if (!this.active) {
+                    if (Math.random() < 0.005) this.spawn(); 
+                    return;
+                }
+                this.x -= this.speed;
+                this.y += this.speed; 
+                
+                if (this.y > height || this.x < -100) {
+                    this.active = false;
+                }
+            }
+            draw() {
+                if (!this.active) return;
+                const endX = this.x + this.length;
+                const endY = this.y - this.length;
+                
+                const grad = ctx.createLinearGradient(this.x, this.y, endX, endY);
+                grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+                grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+                
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(endX, endY);
+                ctx.stroke();
+            }
+        }
+
+        function initStars() {
+            stars = [];
+            for(let i=0; i<150; i++) stars.push(new Star());
+            meteors = [];
+            for(let i=0; i<3; i++) meteors.push(new Meteor());
+        }
+        
+        function drawMoon() {
+            const moonX = width * 0.2; 
+            const moonY = height * 0.18;
+            
+            const glow = ctx.createRadialGradient(moonX, moonY, 20, moonX, moonY, 150);
+            glow.addColorStop(0, "rgba(255, 255, 255, 0.15)");
+            glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+            
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(moonX, moonY, 150, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = "#fffff0"; 
+            ctx.beginPath();
+            ctx.arc(moonX, moonY, 40, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawQueen() {
+            // Position: Standing slightly away from tree to the LEFT
+            const qx = width * 0.60; 
+            const qy = height * config.groundLevel + 5; 
+            const s = height * 0.0016; 
+
+            const t = Date.now() * 0.003; 
+            const wind = Math.sin(t) * 5; 
+            const breath = Math.sin(t * 0.5) * 1; 
+
+            ctx.save();
+            ctx.translate(qx, qy);
+            ctx.scale(s, s);
+
+            // --- 1. Ambient Magical Aura ---
+            const aura = ctx.createRadialGradient(0, -100, 0, 0, -100, 80);
+            aura.addColorStop(0, "rgba(255, 255, 255, 0.15)");
+            aura.addColorStop(1, "rgba(255, 255, 255, 0)");
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            if (ctx.ellipse) {
+                ctx.ellipse(0, -90, 50, 100, 0, 0, Math.PI*2);
+            } else {
+                ctx.arc(0, -90, 50, 0, Math.PI*2); // Fallback for ancient browsers
+            }
+            ctx.fill();
+
+            // --- 2. The Gown ---
+            const dressGrad = ctx.createLinearGradient(-40, -160, 40, 0);
+            dressGrad.addColorStop(0, "#3949ab"); 
+            dressGrad.addColorStop(0.5, "#283593"); 
+            dressGrad.addColorStop(1, "#1a237e"); 
+
+            ctx.fillStyle = dressGrad;
+            ctx.beginPath();
+            ctx.moveTo(-11, -155 + breath);
+            ctx.lineTo(11, -155 + breath);
+            ctx.lineTo(9, -125); 
+            ctx.lineTo(-9, -125);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(-9, -125);
+            ctx.lineTo(9, -125);
+            ctx.bezierCurveTo(45, -80, 65, -10, 55 + wind*0.2, 10);
+            ctx.bezierCurveTo(30 + wind, 15 - wind*0.3, 0 + wind, 5 + wind*0.3, -20, 10);
+            ctx.lineTo(-65 - wind, 10);
+            ctx.bezierCurveTo(-90 - wind, -10, -55, -80, -9, -125);
+            ctx.fill();
+
+            // --- 3. Gold Dust ---
+            ctx.fillStyle = "rgba(255, 215, 0, 0.6)"; 
+            for(let i=0; i<8; i++) {
+                const dx = (Math.sin(i*2 + t)*2 - 0.6) * 40;
+                const dy = (Math.cos(i + t)*2 + 80) * -1;
+                if(dy > -120) { 
+                    ctx.beginPath();
+                    ctx.arc(dx, dy, 0.8, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            }
+
+            // --- 4. Sheer Veil ---
+            ctx.fillStyle = "rgba(200, 210, 255, 0.2)"; 
+            ctx.beginPath();
+            ctx.moveTo(-8, -155 + breath);
+            ctx.bezierCurveTo(-60 - wind*2, -140 + wind, -100 - wind*3, -60, -90 - wind*2, 0);
+            ctx.lineTo(-30, -100); 
+            ctx.fill();
+
+            // --- 5. Head & Face ---
+            ctx.fillStyle = "#ffe0bd"; 
+            ctx.fillRect(-2.5, -160 + breath, 5, 9); 
+
+            ctx.beginPath();
+            ctx.moveTo(-9, -176 + breath); 
+            ctx.quadraticCurveTo(-9, -165 + breath, -1, -158 + breath); 
+            ctx.quadraticCurveTo(9, -165 + breath, 9, -176 + breath); 
+            ctx.lineTo(-9, -176 + breath);
+            ctx.fill();
+
+            ctx.fillStyle = "rgba(139, 69, 19, 0.1)";
+            ctx.beginPath();
+            ctx.moveTo(-2, -159 + breath);
+            ctx.quadraticCurveTo(0, -157 + breath, 2, -159 + breath);
+            ctx.lineTo(0, -162 + breath);
+            ctx.fill();
+
+            ctx.fillStyle = "rgba(255, 105, 180, 0.15)";
+            ctx.beginPath();
+            if (ctx.ellipse) {
+                ctx.ellipse(-4, -167 + breath, 2.5, 1.5, -0.3, 0, Math.PI*2);
+            } else {
+                 ctx.arc(-4, -167 + breath, 1.5, 0, Math.PI*2);
+            }
+            ctx.fill();
+            
+            // --- 6. Hair ---
+            ctx.fillStyle = "#1a0f0f"; 
+            ctx.beginPath();
+            ctx.arc(0, -175 + breath, 13, Math.PI, 0);
+            ctx.bezierCurveTo(15, -168 + breath, 12, -155 + breath, 6, -148 + breath);
+            ctx.lineTo(0, -148 + breath);
+            ctx.bezierCurveTo(-30 - wind, -140 + breath, -45 - wind, -155 + breath, -55 - wind*1.5, -130 + wind + breath);
+            ctx.bezierCurveTo(-70 - wind*2, -100 + wind, -40 - wind, -190 + breath, -12, -175 + breath);
+            ctx.fill();
+
+            ctx.lineCap = "round";
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(0, -175 + breath, 9, 3.8, 5.6); 
+            ctx.stroke();
+
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-6, -155 + breath);
+            ctx.quadraticCurveTo(-25 - wind, -145 + breath, -40 - wind, -140 + breath); 
+            ctx.stroke();
+
+            ctx.strokeStyle = "rgba(0, 0, 0, 0.4)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(3, -175 + breath);
+            ctx.quadraticCurveTo(10, -170 + breath, 6, -150 + breath);
+            ctx.stroke();
+
+            // --- 7. Crown ---
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = "rgba(255, 215, 0, 0.8)";
+            ctx.strokeStyle = "#ffd700"; 
+            ctx.lineWidth = 1.2;
+            ctx.fillStyle = "rgba(255, 223, 0, 0.4)"; 
+            
+            ctx.beginPath();
+            ctx.moveTo(-11, -182 + breath);
+            ctx.lineTo(-7, -194 + breath); 
+            ctx.lineTo(-4, -186 + breath); 
+            ctx.lineTo(0, -198 + breath);  
+            ctx.lineTo(4, -186 + breath);  
+            ctx.lineTo(7, -194 + breath);  
+            ctx.lineTo(11, -182 + breath);
+            ctx.quadraticCurveTo(0, -178 + breath, -11, -182 + breath);
+            ctx.stroke();
+            ctx.fill();
+            ctx.shadowBlur = 0; 
+            
+            ctx.fillStyle = "#D50032";
+            ctx.beginPath();
+            if (ctx.ellipse) {
+                ctx.ellipse(0, -189 + breath, 1.5, 2, 0, 0, Math.PI*2);
+            } else {
+                ctx.arc(0, -189 + breath, 1.5, 0, Math.PI*2);
+            }
+            ctx.fill();
+
+            ctx.fillStyle = "#0F52BA";
+            ctx.beginPath();
+            ctx.arc(-6, -187 + breath, 1, 0, Math.PI*2);
+            ctx.arc(6, -187 + breath, 1, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.fillStyle = "#E0F7FA";
+            ctx.beginPath();
+            ctx.arc(0, -198 + breath, 1, 0, Math.PI*2); 
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function handleInteraction(e) {
+            if (state !== 'waiting') return;
+            // Prevent default to stop scrolling/zooming on mobile
+            e.preventDefault();
+            
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const dist = Math.hypot(clientX - seed.x, clientY - seed.y);
+            
+            if (dist < 100) plantSeed();
+        }
+
+        canvas.addEventListener('mousedown', handleInteraction);
+        canvas.addEventListener('touchstart', handleInteraction, {passive: false});
+
+        function plantSeed() {
+            state = 'falling';
+            clickLabel.style.opacity = '0';
+            setTimeout(() => { clickLabel.style.display = 'none'; }, 800);
+
+            seed.vy = 2; 
+            const targetX = width * 0.75; 
+            const dropDistance = (height * config.groundLevel) - seed.y;
+            const approxFrames = dropDistance / 5; 
+            seed.vx = (targetX - seed.x) / approxFrames;
+        }
+
+        function drawGround() {
+            ctx.fillStyle = "#050505"; 
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            ctx.lineTo(0, height * config.groundLevel + 10);
+            ctx.bezierCurveTo(
+                width * 0.4, height * config.groundLevel + 20, 
+                width * 0.7, height * config.groundLevel - 30, 
+                width, height * config.groundLevel
+            );
+            ctx.lineTo(width, height);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+
+        class Firefly {
+            constructor() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = (Math.random() - 0.5) * 0.5; 
+                this.vy = (Math.random() - 0.5) * 0.5;
+                this.size = Math.random() * 2;
+                this.alpha = Math.random();
+                this.color = '#fff'; 
+            }
+            update() {
+                this.x += this.vx; this.y += this.vy;
+                if(this.x < 0) this.x = width; if(this.x > width) this.x = 0;
+                if(this.y < 0) this.y = height; if(this.y > height) this.y = 0;
+                this.alpha = 0.5 + Math.sin(Date.now() * 0.005 + this.x) * 0.5;
+            }
+            draw() {
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        class Branch {
+            constructor(x, y, angle, length, depth, width) {
+                this.x = x;
+                this.y = y;
+                this.angle = angle;
+                this.targetLength = length;
+                this.currentLength = 0;
+                this.depth = depth;
+                this.width = width;
+                this.finished = false;
+                this.spawnedChildren = false;
+                this.curve = (Math.random() - 0.5) * 0.1 * (length || 10);
+            }
+            update() {
+                if (this.currentLength < this.targetLength) {
+                    const growth = (this.targetLength - this.currentLength) * config.growthSpeed;
+                    this.currentLength += Math.max(0.3, growth); 
+                } else {
+                    this.finished = true;
+                }
+            }
+            draw() {
+                const endX = this.x + Math.cos(this.angle) * this.currentLength;
+                const endY = this.y + Math.sin(this.angle) * this.currentLength;
+                const midX = (this.x + endX) / 2 + Math.cos(this.angle + Math.PI/2) * this.curve * (this.currentLength/this.targetLength);
+                const midY = (this.y + endY) / 2 + Math.sin(this.angle + Math.PI/2) * this.curve * (this.currentLength/this.targetLength);
+                
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.quadraticCurveTo(midX, midY, endX, endY);
+
+                ctx.strokeStyle = config.branchColor; 
+                ctx.lineWidth = this.width;
+                ctx.lineCap = "round"; 
+                ctx.stroke();
+                
+                return { x: endX, y: endY };
+            }
+        }
+
+        class Leaf {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.size = 0;
+                this.targetSize = Math.random() * 8 + 6; 
+                this.color = config.leafColors[Math.floor(Math.random() * config.leafColors.length)];
+                this.driftX = (Math.random() - 0.5) * 0.5;
+                this.driftY = Math.random() * 0.5 + 0.5;
+                this.falling = Math.random() > 0.95; 
+                this.yOffset = 0;
+                this.rotation = Math.random() * 0.5 - 0.25; 
+                this.isDropping = false;
+            }
+            update() {
+                if (this.size < this.targetSize) this.size += 0.3; 
+                if (this.falling && state === 'blooming' && Math.random() > 0.995) {
+                    this.isDropping = true;
+                }
+                if (this.isDropping) {
+                    this.yOffset += this.driftY;
+                    this.x += Math.sin(this.yOffset * 0.1) * 0.5;
+                }
+            }
+            draw() {
+                if (this.yOffset > height) return;
+                ctx.save();
+                ctx.translate(this.x, this.y + this.yOffset);
+                ctx.rotate(this.rotation + (this.isDropping ? Math.sin(this.yOffset*0.05) : 0));
+                
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.fillStyle = this.color;
+                
+                const s = this.size;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.bezierCurveTo(-s/2, -s/2, -s, s/3, 0, s);
+                ctx.bezierCurveTo(s, s/3, s/2, -s/2, 0, 0);
+                ctx.fill();
+                ctx.restore();
+                ctx.globalCompositeOperation = 'source-over'; 
+            }
+        }
+
+        class Particle {
+            constructor(x, y) {
+                this.x = x; this.y = y;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = (Math.random() - 0.5) * 4;
+                this.life = 1.0;
+                this.color = '#F8BBD0'; 
+            }
+            update() {
+                this.x += this.vx; this.y += this.vy; this.life -= 0.03;
+            }
+            draw() {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, Math.random()*2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        function initFireflies() {
+            for(let i=0; i<30; i++) fireflies.push(new Firefly());
+        }
+
+        function drawSeed() {
+            if (state === 'falling') {
+                seed.vy += 0.3;
+                seed.y += seed.vy;
+                seed.x += seed.vx; 
+                
+                if (seed.y >= height * config.groundLevel) {
+                    seed.y = height * config.groundLevel;
+                    state = 'growing';
+                    createImpactDust(seed.x, seed.y);
+                    initTree(seed.x, seed.y);
+                    initFireflies();
+                    setTimeout(typeWriter, 1200); 
+                }
+            } else if (state === 'waiting') {
+                seed.glow = Math.sin(Date.now() / 300) * 10 + 15;
+            }
+
+            if (state !== 'growing' && state !== 'blooming') {
+                ctx.save();
+                ctx.translate(seed.x, seed.y);
+                ctx.fillStyle = seed.color;
+                ctx.shadowBlur = seed.glow; 
+                ctx.shadowColor = seed.color;
+                
+                const s = seed.radius;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.bezierCurveTo(-s, -s, -s*2, s/2, 0, s*1.5);
+                ctx.bezierCurveTo(s*2, s/2, s, -s, 0, 0);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function createImpactDust(x, y) {
+            for(let i=0; i<30; i++) particles.push(new Particle(x, y));
+        }
+
+        function spawnBranch(x, y, angle, length, depth, branchWidth) {
+            branches.push(new Branch(x, y, angle, length, depth, branchWidth));
+        }
+
+        function initTree(startX, startY) {
+            spawnBranch(startX, startY, -Math.PI / 2, height * config.treeHeightScale, 0, config.trunkThickness);
+        }
+
+        // Initialize
+        resize();
+        window.addEventListener('resize', resize);
+        
+        function animate() {
+            ctx.clearRect(0, 0, width, height); 
+            
+            drawMoon();
+            stars.forEach(s => { s.update(); s.draw(); });
+            meteors.forEach(m => { m.update(); m.draw(); });
+
+            fireflies.forEach(f => { f.update(); f.draw(); });
+            drawGround();
+            drawQueen(); 
+            drawSeed();
+            
+            for(let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i]; p.update(); p.draw();
+                if(p.life <= 0) particles.splice(i, 1);
+            }
+
+            if (state === 'growing' || state === 'blooming') {
+                for (let i = branches.length - 1; i >= 0; i--) {
+                    const b = branches[i];
+                    b.update();
+                    const endPos = b.draw();
+
+                    if (b.finished && !b.spawnedChildren) {
+                        b.spawnedChildren = true;
+                        
+                        if (b.depth < 9) { 
+                            const newDepth = b.depth + 1;
+                            const angleSpread = 0.3 + Math.random() * 0.15; 
+                            const lengthDecay = 0.8; 
+                            const widthDecay = 0.7;
+
+                            spawnBranch(
+                                endPos.x, endPos.y,
+                                b.angle - angleSpread,
+                                b.targetLength * lengthDecay,
+                                newDepth,
+                                b.width * widthDecay
+                            );
+
+                            spawnBranch(
+                                endPos.x, endPos.y,
+                                b.angle + angleSpread,
+                                b.targetLength * lengthDecay,
+                                newDepth,
+                                b.width * widthDecay
+                            );
+                        } else {
+                            if (state !== 'blooming') state = 'blooming';
+                            leaves.push(new Leaf(endPos.x, endPos.y));
+                        }
+                    }
+                }
+            }
+
+            for (let leaf of leaves) { leaf.update(); leaf.draw(); }
+            requestAnimationFrame(animate);
+        }
+
+        async function typeWriter() {
+            for (let i = 0; i < config.textLines.length; i++) {
+                const lineText = config.textLines[i];
+                const lineElement = document.createElement('div');
+                lineElement.className = 'line typing'; 
+                lineElement.classList.add('visible');
+                textOverlay.appendChild(lineElement);
+
+                for (let j = 0; j < lineText.length; j++) {
+                    lineElement.textContent += lineText[j];
+                    await new Promise(r => setTimeout(r, config.typingSpeed));
+                }
+                
+                lineElement.classList.remove('typing'); 
+                await new Promise(r => setTimeout(r, config.lineDelay));
+            }
+        }
+        
+        // Start Loop
+        animate();
+    </script>
+</body>
+</html>
